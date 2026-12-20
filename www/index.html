@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <meta name="theme-color" content="#1d2029">
+  <link rel="manifest" href="manifest.json">
+  <title>Story Studio Mobile</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #14161c; color: #eee; padding-bottom: 40px; }
+    header { padding: 14px 16px; background: #1d2029; display: flex; flex-direction: column; gap: 10px; }
+    header h1 { font-size: 18px; margin: 0; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    main { padding: 14px 16px; max-width: 720px; margin: auto; }
+    input, textarea, button { font: inherit; color: #eee; background: #262a36; border: 1px solid #3a4052; border-radius: 10px; padding: 10px 12px; font-size: 15px; }
+    input[type="text"], input[type="password"], textarea { width: 100%; }
+    textarea { min-height: 140px; }
+    button { cursor: pointer; background: #3b6df0; border: 0; font-weight: 600; flex: 1; min-width: 120px; }
+    button.sec { background: #3a4052; }
+    button:disabled { opacity: 0.5; }
+    .tabs { display: flex; gap: 6px; margin: 14px 0 8px; overflow-x: auto; }
+    .tabs button { flex: 0 0 auto; padding: 8px 12px; font-size: 13px; background: #262a36; }
+    .tabs button.on { background: #3b6df0; }
+    #ed { min-height: 260px; font-family: ui-monospace, monospace; font-size: 13px; }
+    #status { margin: 10px 0; font-size: 14px; min-height: 20px; }
+    .warn { background: #4a3410; border-radius: 8px; padding: 8px 12px; margin: 6px 0; font-size: 13px; }
+    .okmsg { color: #6fdc8c; font-size: 14px; margin: 6px 0; }
+    .card { background: #1d2029; border-radius: 12px; padding: 14px; margin-top: 16px; }
+    .card h3 { margin: 0 0 10px; font-size: 16px; }
+    .file-btn { display: block; width: 100%; text-align: center; background: #3a4052; padding: 10px; border-radius: 10px; margin: 8px 0 4px; cursor: pointer; font-weight: 600; }
+    .file-name { font-size: 12px; color: #9aa4b2; word-break: break-all; margin-bottom: 8px; }
+    input[type="file"] { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Story Studio (Mobile)</h1>
+    <div class="row">
+      <input id="key" type="password" placeholder="Gemini API key" style="flex:2">
+      <input id="model" type="text" placeholder="gemini-2.5-flash" style="flex:1">
+    </div>
+    <button class="sec" id="saveSettings">Settings সংরক্ষণ</button>
+  </header>
+
+  <main>
+    <label style="font-size:14px">গল্পের নাম (ফোল্ডারের নাম)</label>
+    <input id="name" type="text" placeholder="যেমন bottola" style="margin:6px 0 12px">
+
+    <label style="font-size:14px">আপনার গল্প লিখুন:</label>
+    <textarea id="story" placeholder="এখানে গল্প লিখুন..." style="margin-top:6px"></textarea>
+
+    <div class="row" style="margin-top:10px">
+      <button id="gen">Script ও Character বানাও</button>
+    </div>
+
+    <div id="status"></div>
+    <div id="warns"></div>
+
+    <div class="tabs" id="tabs"></div>
+    <textarea id="ed" spellcheck="false"></textarea>
+
+    <div class="row" style="margin-top:10px">
+      <button id="copy" class="sec">কপি করুন</button>
+      <button id="recheck" class="sec">আবার যাচাই</button>
+    </div>
+
+    <div class="card">
+      <h3>ধাপ ৩–৬: MP3, SRT যাচাই ও প্রজেক্ট ZIP</h3>
+
+      <label class="file-btn" for="mp3Input">MP3 ফাইল বাছুন</label>
+      <input id="mp3Input" type="file" accept=".mp3,audio/mpeg">
+      <div class="file-name" id="mp3Label">কোনো MP3 বাছা হয়নি</div>
+
+      <label class="file-btn" for="srtInput">SRT ফাইল বাছুন</label>
+      <input id="srtInput" type="file" accept=".srt,text/plain">
+      <div class="file-name" id="srtLabel">কোনো SRT বাছা হয়নি</div>
+
+      <button id="checkSrt" class="sec" style="width:100%;margin-top:6px">SRT ও Script যাচাই করুন</button>
+      <div id="srtWarns"></div>
+
+      <label class="file-btn" for="kitInput" style="margin-top:14px">কিট ZIP বাছুন (Remotion Kit)</label>
+      <input id="kitInput" type="file" accept=".zip,application/zip">
+      <div class="file-name" id="kitLabel">কোনো কিট ZIP বাছা হয়নি</div>
+
+      <button id="buildZip" style="width:100%;margin-top:10px">প্রজেক্ট ZIP বানান ও ডাউনলোড করুন</button>
+    </div>
+  </main>
+
+  <script>
+    const DEFAULT_KEY = '';
+    const TABS = [
+      ['elevenlabs_script', 'ElevenLabs Script'],
+      ['script', 'script.txt'],
+      ['characters', 'characters.md'],
+      ['notes', 'notes.md']
+    ];
+    const $ = (id) => document.getElementById(id);
+    let data = { elevenlabs_script: '', script: '', characters: '', notes: '' };
+    let cur = 'elevenlabs_script';
+    let mp3File = null, srtFile = null, kitFile = null;
+
+    const setStatus = (m, ok) => { $('status').textContent = m; $('status').className = ok ? 'okmsg' : ''; };
+
+    const PROMPT = (story) => `তুমি একজন বাংলা গল্পের স্ক্রিপ্ট-লেখক। নিচের গল্প থেকে একটি JSON অবজেক্ট দাও, যাতে ঠিক ৪টি স্ট্রিং ফিল্ড থাকবে: elevenlabs_script, script, characters, notes।
+গল্পের ঘটনা বদলাবে না, নিজের মতো নতুন ঘটনা যোগ করবে না। ৩–৫টি দৃশ্য, মোট ১–২ মিনিটের মধ্যে।
+
+১) elevenlabs_script — ElevenLabs-এ কপি-পেস্ট করার জন্য। ফরম্যাট:
+[দৃশ্য ১]
+
+[ন্যারেটর]:
+[calm] লেখা...
+
+[চরিত্রের নাম]:
+[worried] সংলাপ...
+Audio Tag ([calm], [whispers], [worried], [confident] ইত্যাদি) থাকবে। সংখ্যা অঙ্কে নয়, কথায় লিখবে।
+
+২) script — একই লেখা, কিন্তু Audio Tag ও নাম-লেবেল ছাড়া, প্রতি লাইনে:
+দৃশ্য|বক্তা|লেখা
+বক্তা কোড: N = ন্যারেটর, প্রতিটি চরিত্রের জন্য আলাদা একটি ইংরেজি বড় অক্ষর (S, D, R...)। শব্দগুলো elevenlabs_script-এর সঙ্গে হুবহু এক থাকবে, একই ক্রমে। শুধু লাইনগুলো, অন্য কিছু নয়।
+
+৩) characters — মার্কডাউন। প্রতিটি চরিত্রের: নাম, বক্তা-কোড, বয়স, ভূমিকা, বিস্তারিত পোশাক ও চেহারা (গায়ের রং, চুল, দাড়ি-গোঁফ, চশমা, পোশাকের রং, জুতা, হাতের জিনিস, সঙ্গী প্রাণী)। ন্যারেটর স্ক্রিনে আসবে না।
+
+৪) notes — মার্কডাউন। প্রতি দৃশ্যে ২–৩ লাইন: লোকেশন (গ্রাম/রাস্তা/ঘর/জঙ্গল/অফিস/দোকান), সময় (সকাল/সন্ধ্যা/রাত), ২–৩টি মূল ভিজ্যুয়াল মুহূর্ত।
+
+গল্প:
+"""
+${story}
+"""`;
+
+    const words = (s) => s.split(/\s+/).filter(Boolean);
+    const clean = (w) => w.replace(/[।,?!.\u201C\u201D"'-]/g, '');
+
+    function elevenWords(txt) {
+      return words(txt.split('\n').filter((l) => !/^\s*\[[^\]]+\]:?\s*$/.test(l))
+        .map((l) => l.replace(/^\s*\[[^\]]+\]:\s*/, '').replace(/\[[^\]]*\]/g, ' ')).join(' '));
+    }
+
+    function scriptWords(txt) {
+      const rows = txt.split('\n').filter((l) => l.trim() && !l.startsWith('#'));
+      return { rows, words: words(rows.map((l) => l.split('|').slice(2).join('|')).join(' ')) };
+    }
+
+    function srtWords(srtText) {
+      const lines = srtText.replace(/\r\n/g, '\n').split('\n').filter((l) => {
+        const t = l.trim();
+        return t && !/^\d+$/.test(t) && !/^\d{2}:\d{2}:\d{2}[,.]\d{3}\s*-->/.test(t);
+      });
+      return words(lines.map((l) => l.replace(/<[^>]+>/g, ' ')).join(' '));
+    }
+
+    function validate(o) {
+      const p = [];
+      const { rows, words: sw } = scriptWords(o.script);
+      const bad = rows.filter((l) => !/^\d+\|[A-Z]\|.+/.test(l));
+      if (bad.length) p.push(`script-এর ${bad.length}টি লাইন "দৃশ্য|বক্তা|লেখা" ফরম্যাটে নেই`);
+      const ew = elevenWords(o.elevenlabs_script);
+      if (ew.length !== sw.length) p.push(`শব্দসংখ্যা মেলেনি: ElevenLabs Script ${ew.length}টি, script.txt ${sw.length}টি`);
+      else {
+        const d = ew.findIndex((w, i) => clean(w) !== clean(sw[i]));
+        if (d >= 0) p.push(`${d + 1} নম্বর শব্দে অমিল: "${ew[d]}" বনাম "${sw[d]}"`);
+      }
+      if (/[0-9০-৯]/.test(o.elevenlabs_script.replace(/\[দৃশ্য [০-৯0-9]+\]/g, ''))) p.push('ElevenLabs Script-এ সংখ্যা আছে; কথায় লেখা ভালো');
+      if (o.characters.trim().length < 40) p.push('characters খুব ছোট');
+      return p;
+    }
+
+    function validateSrt(scriptText, srtText) {
+      const p = [];
+      const sw = scriptWords(scriptText).words;
+      const rw = srtWords(srtText);
+      if (!rw.length) { p.push('SRT ফাইলে কোনো শব্দ পাওয়া যায়নি'); return p; }
+      if (rw.length !== sw.length) p.push(`শব্দসংখ্যা মেলেনি: script.txt ${sw.length}টি, SRT ${rw.length}টি`);
+      else {
+        const d = sw.findIndex((w, i) => clean(w) !== clean(rw[i]));
+        if (d >= 0) p.push(`SRT-র ${d + 1} নম্বর শব্দে অমিল: "${sw[d]}" বনাম "${rw[d]}"`);
+      }
+      return p;
+    }
+
+    function renderTabs() {
+      $('tabs').innerHTML = '';
+      for (const [k, label] of TABS) {
+        const b = document.createElement('button');
+        b.textContent = label;
+        b.className = k === cur ? 'on' : '';
+        b.onclick = () => { data[cur] = $('ed').value; cur = k; $('ed').value = data[k]; renderTabs(); };
+        $('tabs').appendChild(b);
+      }
+    }
+
+    function check() {
+      data[cur] = $('ed').value;
+      const p = validate(data);
+      $('warns').innerHTML = p.map((x) => `<div class="warn">⚠ ${x}</div>`).join('');
+      return p;
+    }
+
+    // Load settings
+    $('key').value = localStorage.getItem('gemini_key') || DEFAULT_KEY;
+    $('model').value = localStorage.getItem('gemini_model') || 'gemini-2.5-flash';
+    renderTabs();
+
+    $('saveSettings').onclick = () => {
+      localStorage.setItem('gemini_key', $('key').value.trim());
+      localStorage.setItem('gemini_model', $('model').value.trim() || 'gemini-2.5-flash');
+      setStatus('Settings সংরক্ষিত (আপনার ফোনে)', true);
+    };
+
+    $('gen').onclick = async () => {
+      const story = $('story').value.trim();
+      const apiKey = $('key').value.trim();
+      const model = $('model').value.trim() || 'gemini-2.5-flash';
+      if (!apiKey) return setStatus('আগে Gemini API key বসান');
+      if (!story) return setStatus('আগে গল্প লিখুন');
+      setStatus('Gemini কাজ করছে... একটু অপেক্ষা করুন');
+      $('gen').disabled = true;
+      try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          body: JSON.stringify({ contents: [{ parts: [{ text: PROMPT(story) }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.7 } })
+        });
+        const j = await res.json();
+        if (!res.ok) throw new Error(`Gemini ত্রুটি (${res.status}): ${j.error?.message ?? 'অজানা'}`);
+        const text = j.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') ?? '';
+        if (!text) throw new Error('Gemini কোনো উত্তর দেয়নি');
+        const cleaned = text.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+        data = JSON.parse(cleaned);
+        cur = 'elevenlabs_script';
+        $('ed').value = data[cur];
+        renderTabs();
+        const p = check();
+        setStatus(p.length ? 'তৈরি হয়েছে, তবে সমস্যাগুলো ঠিক করুন' : 'সব ঠিক আছে!', !p.length);
+      } catch (e) {
+        setStatus('ত্রুটি: ' + e.message);
+      } finally {
+        $('gen').disabled = false;
+      }
+    };
+
+    $('recheck').onclick = () => { const p = check(); setStatus(p.length ? 'সমস্যা আছে' : 'সব ঠিক আছে', !p.length); };
+    $('copy').onclick = async () => { await navigator.clipboard.writeText($('ed').value); setStatus('কপি হয়েছে', true); };
+
+    $('mp3Input').onchange = (e) => { mp3File = e.target.files[0] || null; $('mp3Label').textContent = mp3File ? mp3File.name : 'কোনো MP3 বাছা হয়নি'; };
+    $('srtInput').onchange = (e) => { srtFile = e.target.files[0] || null; $('srtLabel').textContent = srtFile ? srtFile.name : 'কোনো SRT বাছা হয়নি'; };
+    $('kitInput').onchange = (e) => { kitFile = e.target.files[0] || null; $('kitLabel').textContent = kitFile ? kitFile.name : 'কোনো কিট ZIP বাছা হয়নি'; };
+
+    async function checkSrt() {
+      data[cur] = $('ed').value;
+      if (!srtFile) { $('srtWarns').innerHTML = '<div class="warn">⚠ আগে SRT ফাইল বাছুন</div>'; return ['no-srt']; }
+      const srtText = await srtFile.text();
+      const p = validateSrt(data.script, srtText);
+      $('srtWarns').innerHTML = p.length ? p.map((x) => `<div class="warn">⚠ ${x}</div>`).join('') : '<div class="okmsg">✓ Script ও SRT-র শব্দ হুবহু মিলেছে!</div>';
+      return p;
+    }
+    $('checkSrt').onclick = checkSrt;
+
+    $('buildZip').onclick = async () => {
+      if (!kitFile) return setStatus('আগে কিট ZIP বাছুন');
+      const p = await checkSrt();
+      if (p.length && !confirm('SRT যাচাইয়ে সমস্যা আছে। তবু প্রজেক্ট ZIP বানাবেন?')) return;
+      data[cur] = $('ed').value;
+      const safe = ($('name').value || 'story').trim().replace(/[\\/:*?"<>|]/g, '_') || 'story';
+      setStatus('ZIP তৈরি হচ্ছে...');
+      try {
+        const zip = await JSZip.loadAsync(kitFile);
+        zip.file('elevenlabs_script.txt', data.elevenlabs_script);
+        zip.file('story/script.txt', data.script.trim() + '\n');
+        zip.file('story/characters.md', data.characters);
+        zip.file('story/notes.md', data.notes);
+        if (mp3File) zip.file('story/audio.mp3', mp3File);
+        if (srtFile) zip.file('story/subtitles.srt', srtFile);
+        const blob = await zip.generateAsync({ type: 'blob' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${safe}_project.zip`;
+        a.click();
+        setStatus(`ডাউনলোড শুরু হয়েছে: ${safe}_project.zip`, true);
+      } catch (e) {
+        setStatus('ZIP ত্রুটি: ' + e.message);
+      }
+    };
+  </script>
+</body>
+</html>

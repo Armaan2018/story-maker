@@ -1,0 +1,15 @@
+{
+  "name": "story-studio-mobile",
+  "version": "1.0.0",
+  "description": "Story Studio Android App",
+  "scripts": {
+    "cap": "cap"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/core": "^6.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.0.0"
+  }
+}
